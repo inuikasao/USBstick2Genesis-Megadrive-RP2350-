@@ -1,4 +1,154 @@
 # USBstick2Genesis-Megadrive-RP2350-
+# USB → Mega Drive Adapter (6-Button Pad / Trackball for *Marble Madness*)
+
+A Raspberry Pi Pico 2 adapter for connecting USB controllers (such as arcade sticks) to a Mega Drive / Genesis.
+
+* **Built without a switch**: Works directly as a **USB → Mega Drive (6-button pad) adapter**.
+* **With a switch added**: Turning the switch ON enables a **dedicated mode for playing the Japanese version of *Marble Madness* with a USB trackball**.
+
+---
+
+## ⚠️ Notice & Disclaimer
+
+* **The trackball (Sega Mouse) mode is built exclusively for: Japanese Mega Drive + Japanese Sega Mouse specification + Japanese Tengen version of *Marble Madness*.**
+  * This is **not** a general-purpose "use any USB mouse as a Sega Mouse" adapter.
+  * Compatibility with other mouse-supported games or overseas setups (such as the North American Genesis Mega Mouse or the EA Genesis version of *Marble Madness*) has not been tested, and due to specification differences, it **will likely not work**.
+* **Do NOT connect the Pico 2 to a PC and the Mega Drive at the same time.**
+  * Because the reverse-current protection diode is omitted and `VBUS` is wired directly, always disconnect the Mega Drive and OTG adapter before flashing firmware.
+* Set your arcade stick / gamepad to a **USB HID-compatible mode (`PS3` / `Switch` / `PC (DInput)`, etc.)**. (`XInput` / Xbox mode is not supported.)
+* Use at your own risk. The author assumes no responsibility for any damage or malfunction resulting from building or using this device.
+
+---
+
+## Required Parts
+
+* **Raspberry Pi Pico 2** (RP2350)
+* **1kΩ resistor × 1** (for `TH` / Pin 7)
+* **Female DE-9 (D-sub 9-pin) connector**, or a Mega Drive controller cable / extension cable
+* **USB Micro-B to USB-A female OTG adapter**
+* **USB arcade stick / gamepad**, and (if using trackball mode) a **USB trackball** (e.g., Kensington)
+* *(Optional)* **Alternate switch (toggle switch, etc.) × 1** (only needed if you also want to use the *Marble Madness* trackball mode)
+* *(Optional)* `10μF` + `0.1μF` decoupling capacitors (not required if operation is stable without them; add between `VBUS` and `GND` only if instability occurs)
+
+---
+
+## Wiring
+
+Wire the Mega Drive controller port (DE-9, Player 1 side) to the Pico 2 as follows.  
+*(Always verify the **pin numbers** molded on the connector when wiring.)*
+
+| MD Pin (DE-9) | Signal | Pico 2 GPIO | Pico 2 Physical Pin | Parts / Notes |
+| :---: | :---: | :---: | :---: | :---: |
+| 1 | D0 | GP2 | 4 | Direct |
+| 2 | D1 | GP3 | 5 | Direct |
+| 3 | D2 | GP4 | 6 | Direct |
+| 4 | D3 | GP5 | 7 | Direct |
+| 5 | +5V | VBUS | 40 | Direct |
+| 6 | TL | GP6 | 9 | Direct |
+| 7 | TH | GP7 | 10 | **1kΩ in series** (MD connector side) |
+| 8 | GND | GND | 38 | Direct |
+| 9 | TR | GP8 | 11 | Direct (to avoid response lag in 3-button games) |
+| — | Mode Select | GP9 | 12 | Switch to GND |
+
+* Connect USB devices (arcade stick / trackball) to the Pico 2's onboard Micro-B port via an OTG adapter.
+* The switch uses the internal pull-up resistor, so no external resistor is needed.
+* *Note:* If using a console or clone without built-in protection resistors on Pin 9, add a `100Ω–220Ω` resistor in series on `GP8`.
+
+### Pre-Power Check
+* On a female DE-9 connector, the pin numbering is mirrored between the mating face and the solder side. Always check continuity with a multimeter.
+* Before powering on, always verify with a multimeter that **+5V (Pin 40) and GND (Pin 38) are not shorted**.
+
+---
+
+## File Structure
+
+Place all of the following files in the same folder (`usbcon2md/`):
+
+* `usbcon2md.ino` — Main sketch (integrated 6-button pad / Sega Mouse switch-selectable version)
+* `md_mouse.pio` — PIO program source for Sega Mouse (31 instructions, includes `TL` tracking while `TH=1`)
+* `md_mouse.pio.h` — Header generated from the above via `pioasm`
+* `md_frame.h` — 1-frame Sega Mouse data encoding / decoding
+* `hid_mouse.h` — USB HID mouse report parser
+* `md_slot.h` — Type definitions for USB mouse state
+
+---
+
+## Flashing Instructions (Arduino IDE)
+
+1. **Install the board package**
+   * Open Boards Manager and install **`Raspberry Pi Pico/RP2040`** (Earle Philhower's `arduino-pico`).
+   * **Recommended version: `6.3.0`** (version `6.4.0` produces a linker error when `TinyUSB Host` is selected).
+2. **Install the library**
+   * Open Library Manager and install **`Adafruit TinyUSB Library`**.
+3. **Configure the `Tools` menu**
+   * **Board**: `Raspberry Pi Pico 2`
+   * **USB Stack**: `Adafruit TinyUSB Host (native)` *(required)*
+   * **CPU Speed**: `150MHz`
+4. **Upload**
+   * With the MD cable and OTG adapter disconnected, hold down the **BOOTSEL** button while plugging the Pico 2 into your PC via USB, and upload `usbcon2md.ino`.
+
+---
+
+## Usage
+
+### Mode Switching (`GP9` – `GND`)
+* **No switch / OFF (`GP9` open)**: **6-Button Pad mode** (for USB arcade sticks / gamepads)
+* **Switch ON (`GP9` connected to `GND`)**: **Trackball (Sega Mouse) mode** (for Japanese *Marble Madness*)
+
+> *Note:* If the game does not re-detect the device after flipping the switch, press the **RESET** button on the Mega Drive.
+
+### Onboard Pico 2 LED Indicators
+* **6-Button Pad mode**
+  * **Double blink (two short blinks + pause)**: Waiting for USB device
+  * **Solid ON**: Arcade stick / gamepad recognized (active)
+* **Trackball (Sega Mouse) mode**
+  * **Slow blink (0.5 s interval)**: Waiting for USB trackball
+  * **Fast blink (0.15 s interval)**: Trackball recognized (waiting for MD to read)
+  * **Solid ON**: Actively communicating with the Mega Drive in mouse mode
+
+---
+
+## Button Mapping & Sensitivity Tuning
+
+Edit the constants near the top of `usbcon2md.ino` and re-upload.
+
+### Default 6-Button Pad (Arcade Stick) Mapping
+Matched to actual measurements from GP2040 (PS3 / HID mode).
+
+| Mega Drive | HID Button # | Arcade Stick Example |
+| :---: | :---: | :--- |
+| X / Y / Z | 1 / 4 / 6 | □ / △ / R1 (top row) |
+| A / B / C | 2 / 3 / 8 | × / ○ / R2 (bottom row) |
+| START | 10 | START |
+| MODE | 9 | SELECT |
+
+```cpp
+#define BTN_X      1
+#define BTN_Y      4
+#define BTN_Z      6
+#define BTN_A      2
+#define BTN_B      3
+#define BTN_C      8
+#define BTN_START  10
+#define BTN_MODE   9
+```
+
+### Trackball (Mouse) Tuning
+```cpp
+#define SPEED_NUM    1   // Sensitivity = SPEED_NUM / SPEED_DEN (e.g., 1 / 2 for half speed)
+#define SPEED_DEN    1
+#define INVERT_X     0   // Toggle 0 ↔ 1 if left/right is reversed
+#define INVERT_Y     0   // Toggle 0 ↔ 1 if up/down is reversed
+#define SWAP_BUTTONS 0   // Set to 1 to swap left and right clicks
+```
+
+---
+
+## Technical Notes
+
+* At startup, the actual Tengen version of *Marble Madness* pulls `TR=0` while in the idle state (`TH=1`) to check whether `TL=0` is returned. To support this, `md_mouse.pio` tracks `TR` on `TL` even while `TH=1`.
+* Some 3-button-only games read the port very quickly after pulling `TH=0`. To prevent signal lag, the external `1kΩ` resistor on `GP8 (TR)` is omitted and wired directly (relying on the console's internal `330Ω` protection resistor).
+
 # USB → メガドライブ変換アダプター（6Bパッド / マーブルマッドネス用トラックボール）
 
 Raspberry Pi Pico 2 を使った、USB コントローラ（アケコン等）→ メガドライブ変換アダプターです。
@@ -37,18 +187,18 @@ Raspberry Pi Pico 2 を使った、USB コントローラ（アケコン等）�
 メガドライブのコントローラポート（DE-9 / 1P側）と Pico 2 を以下のように配線します。  
 （※ 線色は流用ケーブルの一例です。必ずコネクタに刻印された **ピン番号** を確認して配線してください。）
 
-| MD ピン (DE-9) | 信号 | 線色(例) | Pico 2 GPIO | Pico 2 物理ピン | 部品・備考 |
-| :---: | :---: | :---: | :---: | :---: | :--- |
-| 1 | D0 | 赤 | GP2 | 4 | 直結 |
-| 2 | D1 | 黒 | GP3 | 5 | 直結 |
-| 3 | D2 | 灰 | GP4 | 6 | 直結 |
-| 4 | D3 | 橙 | GP5 | 7 | 直結 |
-| 5 | +5V | 茶 | VBUS | 40 | 直結 |
-| 6 | TL | 緑 | GP6 | 9 | 直結 |
-| 7 | TH | 白 | GP7 | 10 | **1kΩ 直列**（MDコネクタ側） |
-| 8 | GND | 青 | GND | 38 | 直結 |
-| 9 | TR | 黄 | GP8 | 11 | 直結（3Bゲームでの応答遅れ防止のため） |
-| — | モード切替 | — | GP9 | 12 | *(任意)* **隣りの13番（GND）との間にスイッチ** |
+| MD ピン (DE-9) | 信号 | Pico 2 GPIO | Pico 2 物理ピン | 部品・備考 |
+| :---: | :---: | :---: | :---: | :---: |
+| 1 | D0 | GP2 | 4 | 直結 |
+| 2 | D1 | GP3 | 5 | 直結 |
+| 3 | D2 | GP4 | 6 | 直結 |
+| 4 | D3 | GP5 | 7 | 直結 |
+| 5 | +5V | VBUS | 40 | 直結 |
+| 6 | TL | GP6 | 9 | 直結 |
+| 7 | TH | GP7 | 10 | **1kΩ 直列**（MDコネクタ側） |
+| 8 | GND | GND | 38 | 直結 |
+| 9 | TR | GP8 | 11 | 直結（3Bゲームでの応答遅れ防止のため） |
+| — | モード切替 | GP9 | 12 | GNDとの間にスイッチ |
 
 * USB 機器（アケコン／トラックボール）は Pico 2 本体の micro-B 端子に OTG アダプタ経由で接続します。
 * スイッチは **内部プルアップ** を使用するため、外付け抵抗は不要です。
@@ -62,9 +212,9 @@ Raspberry Pi Pico 2 を使った、USB コントローラ（アケコン等）�
 
 ## ファイル構成
 
-同じフォルダ（`mdtrackball4marblemadness/`）に以下のファイルをすべて置きます。
+同じフォルダ（`usbcon2md/`）に以下のファイルをすべて置きます。
 
-* `mdtrackball4marblemadness.ino` — メインスケッチ（6Bパッド / セガマウス スイッチ切替統合版）
+* `usbcon2md.ino` — メインスケッチ（6Bパッド / セガマウス スイッチ切替統合版）
 * `md_mouse.pio` — セガマウス用 PIO プログラムのソース（`TH=1` 時の `TL` 追従対応・31命令）
 * `md_mouse.pio.h` — 上記を `pioasm` で変換したヘッダ
 * `md_frame.h` — セガマウス 1フレーム分のデータ生成／復号
@@ -85,7 +235,7 @@ Raspberry Pi Pico 2 を使った、USB コントローラ（アケコン等）�
    * **USB Stack**: `Adafruit TinyUSB Host (native)`（**必須**）
    * **CPU Speed**: `150MHz`
 4. **書き込み**
-   * MD ケーブル・OTG アダプタを外した状態で、Pico 2 の **BOOTSEL ボタンを押しながら** PC に USB 接続し、`mdtrackball4marblemadness.ino` を書き込みます。
+   * MD ケーブル・OTG アダプタを外した状態で、Pico 2 の **BOOTSEL ボタンを押しながら** PC に USB 接続し、`usbcon2md.ino` を書き込みます。
 
 ---
 
@@ -110,7 +260,7 @@ Raspberry Pi Pico 2 を使った、USB コントローラ（アケコン等）�
 
 ## ボタン割り当て・感度調整
 
-`mdtrackball4marblemadness.ino` 先頭付近の定数を変更して再書き込みしてください。
+`usbcon2md.ino` 先頭付近の定数を変更して再書き込みしてください。
 
 ### 6Bパッド（アケコン）の初期割り当て
 GP2040（PS3 / HID モード）での実測値に合わせてあります。
